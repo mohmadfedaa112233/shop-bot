@@ -1,36 +1,17 @@
+import os
 import logging
-import traceback
 import asyncio
-from telegram import Update
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters
-from config import TOKEN, ADMIN_ID
+import sys
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
-from handlers import (
-    start, main_menu,
-    charge_menu, syriatel_charge, mtn_charge,
-    select_currency, amount_selected, custom_amount, process_charge_amount,
-    process_phone_number, process_game_id,
-    product_menu, product_charge,
-    entertainment_menu, whatsapp_charge, telegram_charge, messenger_charge, snapchat_charge,
-    app_amount_selected, custom_app_amount, process_app_amount,
-    games_charge_menu, game_product_charge,
-    payment_methods,
-    sham_cash, syriatel_cash, payment_done, cancel_order,
-    support, my_orders,
-    refund_menu, request_refund, process_refund_reason,
-    my_refunds, confirm_refund, reject_refund, admin_refunds,
-    search_in_category, search_all_products, process_search,
-    admin_panel, admin_stats, admin_pending, admin_confirm, admin_cancel, admin_back, confirm_order,
-    admin_permissions_menu, add_admin_form, remove_admin_form, cmd_add_admin, cmd_remove_admin,
-    admin_products_menu, admin_products_list, admin_products_add, admin_products_categories,
-    add_product_name, add_product_category, add_product_description,
-    add_product_price, add_product_price_usd, add_product_price_type,
-    cmd_edit_product, cmd_toggle_product, cmd_delete_product,
-    setup_auto_recharge,
-    handle_smart_chat
-)
+# ========== الإعدادات ==========
+TOKEN = os.environ.get("TOKEN")
+if not TOKEN:
+    print("❌ خطأ: TOKEN غير موجود في متغيرات البيئة")
+    sys.exit(1)
 
-from scheduler import start_scheduler
+ADMIN_ID = int(os.environ.get("ADMIN_ID", 123456789))
 
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -38,135 +19,112 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# ========== دالة الترحيب ==========
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🌟 مرحباً بك في المتجر السحري! 🌟\n"
+        "━━━━━━━━━━━━━━━━━━━\n"
+        "📌 اختر خدمتك المفضلة من القائمة:",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("📱 شحن", callback_data="charge")],
+            [InlineKeyboardButton("🎮 ألعاب", callback_data="games")],
+            [InlineKeyboardButton("📱 شحن تطبيقات", callback_data="apps")],
+        ])
+    )
+
+# ========== دالة زر شحن ==========
+async def charge(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(
+        "📱 **شحن رصيد الجوال**\n━━━━━━━━━━━━━━━━━━━\n👇 اختر شركة الجوال:",
+        parse_mode='Markdown',
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("📱 سيرياتيل", callback_data="syriatel")],
+            [InlineKeyboardButton("📱 MTN", callback_data="mtn")],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="main")]
+        ])
+    )
+
+# ========== دالة رجوع ==========
+async def main_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(
+        "🌟 مرحباً بك في المتجر السحري! 🌟\n"
+        "━━━━━━━━━━━━━━━━━━━\n"
+        "📌 اختر خدمتك المفضلة من القائمة:",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("📱 شحن", callback_data="charge")],
+            [InlineKeyboardButton("🎮 ألعاب", callback_data="games")],
+            [InlineKeyboardButton("📱 شحن تطبيقات", callback_data="apps")],
+        ])
+    )
+
+# ========== دالة ألعاب ==========
+async def games(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(
+        "🎮 **شحن ألعاب**\n━━━━━━━━━━━━━━━━━━━\n"
+        "👇 اختر اللعبة:",
+        parse_mode='Markdown',
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🎮 فيفا", callback_data="fifa")],
+            [InlineKeyboardButton("🎮 ببجي", callback_data="pubg")],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="main")]
+        ])
+    )
+
+# ========== دالة تطبيقات ==========
+async def apps(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(
+        "📱 **شحن تطبيقات**\n━━━━━━━━━━━━━━━━━━━\n"
+        "👇 اختر التطبيق:",
+        parse_mode='Markdown',
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("💬 واتساب", callback_data="whatsapp")],
+            [InlineKeyboardButton("💬 تيليغرام", callback_data="telegram")],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="main")]
+        ])
+    )
+
+# ========== دالة رئيسية ==========
 def main():
-    print("🪄 بدء تشغيل المتجر السحري المحسن...")
+    print("🪄 بدء تشغيل المتجر السحري...")
     
     try:
+        # بناء التطبيق
         app = Application.builder().token(TOKEN).build()
         
-        # ========== الأوامر ==========
+        # الأوامر
         app.add_handler(CommandHandler("start", start))
-        app.add_handler(CommandHandler("confirm_order", confirm_order))
-        app.add_handler(CommandHandler("cancel_order", cancel_order))
-        app.add_handler(CommandHandler("confirm_refund", confirm_refund))
-        app.add_handler(CommandHandler("reject_refund", reject_refund))
         
-        # ========== القائمة الرئيسية ==========
+        # أزرار القائمة الرئيسية
         app.add_handler(CallbackQueryHandler(main_menu, pattern="^main$"))
+        app.add_handler(CallbackQueryHandler(charge, pattern="^charge$"))
+        app.add_handler(CallbackQueryHandler(games, pattern="^games$"))
+        app.add_handler(CallbackQueryHandler(apps, pattern="^apps$"))
         
-        # ========== الفاصل ==========
-        app.add_handler(CallbackQueryHandler(lambda u,c: c.answer(), pattern="^none$"))
+        # أزرار الألعاب
+        app.add_handler(CallbackQueryHandler(lambda q,c: q.answer(), pattern="^fifa$"))
+        app.add_handler(CallbackQueryHandler(lambda q,c: q.answer(), pattern="^pubg$"))
         
-        # ========== شحن رصيد جوال ==========
-        app.add_handler(CallbackQueryHandler(charge_menu, pattern="^charge$"))
-        app.add_handler(CallbackQueryHandler(syriatel_charge, pattern="^syriatel$"))
-        app.add_handler(CallbackQueryHandler(mtn_charge, pattern="^mtn$"))
-        
-        # ========== اختيار العملة والمبلغ ==========
-        app.add_handler(CallbackQueryHandler(select_currency, pattern="^currency_"))
-        app.add_handler(CallbackQueryHandler(amount_selected, pattern="^amount_"))
-        app.add_handler(CallbackQueryHandler(custom_amount, pattern="^custom_amount$"))
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, process_charge_amount))
-        
-        # ========== المنتجات ==========
-        app.add_handler(CallbackQueryHandler(product_menu, pattern="^prod_category_"))
-        app.add_handler(CallbackQueryHandler(product_charge, pattern="^prod_"))
-        
-        # ========== تطبيقات الدردشة ==========
-        app.add_handler(CallbackQueryHandler(entertainment_menu, pattern="^entertainment$"))
-        app.add_handler(CallbackQueryHandler(whatsapp_charge, pattern="^whatsapp$"))
-        app.add_handler(CallbackQueryHandler(telegram_charge, pattern="^telegram$"))
-        app.add_handler(CallbackQueryHandler(messenger_charge, pattern="^messenger$"))
-        app.add_handler(CallbackQueryHandler(snapchat_charge, pattern="^snapchat$"))
-        app.add_handler(CallbackQueryHandler(app_amount_selected, pattern="^wa_"))
-        app.add_handler(CallbackQueryHandler(app_amount_selected, pattern="^tg_"))
-        app.add_handler(CallbackQueryHandler(app_amount_selected, pattern="^ms_"))
-        app.add_handler(CallbackQueryHandler(app_amount_selected, pattern="^sc_"))
-        app.add_handler(CallbackQueryHandler(custom_app_amount, pattern="^custom_wa$"))
-        app.add_handler(CallbackQueryHandler(custom_app_amount, pattern="^custom_tg$"))
-        app.add_handler(CallbackQueryHandler(custom_app_amount, pattern="^custom_ms$"))
-        app.add_handler(CallbackQueryHandler(custom_app_amount, pattern="^custom_sc$"))
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, process_app_amount))
-        
-        # ========== شحن ألعاب ==========
-        app.add_handler(CallbackQueryHandler(games_charge_menu, pattern="^games_charge$"))
-        app.add_handler(CallbackQueryHandler(game_product_charge, pattern="^game_prod_"))
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, process_game_id))
-        
-        # ========== طرق الدفع ==========
-        app.add_handler(CallbackQueryHandler(payment_methods, pattern="^payment_methods$"))
-        
-        # ========== الدفع ==========
-        app.add_handler(CallbackQueryHandler(sham_cash, pattern="^sham_cash$"))
-        app.add_handler(CallbackQueryHandler(syriatel_cash, pattern="^syriatel_cash$"))
-        app.add_handler(CallbackQueryHandler(payment_done, pattern="^payment_done$"))
-        
-        # ========== الدعم والطلبات ==========
-        app.add_handler(CallbackQueryHandler(support, pattern="^support$"))
-        app.add_handler(CallbackQueryHandler(my_orders, pattern="^my_orders$"))
-        
-        # ========== الاستردادات ==========
-        app.add_handler(CallbackQueryHandler(refund_menu, pattern="^refund$"))
-        app.add_handler(CallbackQueryHandler(request_refund, pattern="^refund_order_"))
-        app.add_handler(CallbackQueryHandler(my_refunds, pattern="^my_refunds$"))
-        app.add_handler(CallbackQueryHandler(admin_refunds, pattern="^admin_refunds$"))
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, process_refund_reason))
-        
-        # ========== البحث ==========
-        app.add_handler(CallbackQueryHandler(search_all_products, pattern="^search_all$"))
-        app.add_handler(CallbackQueryHandler(lambda u,c: search_in_category(u,c,'mobile'), pattern="^search_mobile$"))
-        app.add_handler(CallbackQueryHandler(lambda u,c: search_in_category(u,c,'game'), pattern="^search_game$"))
-        app.add_handler(CallbackQueryHandler(lambda u,c: search_in_category(u,c,'chat_app'), pattern="^search_chat$"))
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, process_search))
-        
-        # ========== الشحن التلقائي ==========
-        app.add_handler(CallbackQueryHandler(setup_auto_recharge, pattern="^auto_recharge$"))
-        
-        # ========== الإدمن ==========
-        app.add_handler(CallbackQueryHandler(admin_panel, pattern="^admin_panel$"))
-        app.add_handler(CallbackQueryHandler(admin_stats, pattern="^admin_stats$"))
-        app.add_handler(CallbackQueryHandler(admin_pending, pattern="^admin_pending$"))
-        app.add_handler(CallbackQueryHandler(admin_confirm, pattern="^admin_confirm$"))
-        app.add_handler(CallbackQueryHandler(admin_cancel, pattern="^admin_cancel$"))
-        app.add_handler(CallbackQueryHandler(admin_back, pattern="^admin_back$"))
-        
-        # ========== إدارة الصلاحيات ==========
-        app.add_handler(CallbackQueryHandler(admin_permissions_menu, pattern="^admin_permissions$"))
-        app.add_handler(CallbackQueryHandler(add_admin_form, pattern="^add_admin_form$"))
-        app.add_handler(CallbackQueryHandler(remove_admin_form, pattern="^remove_admin_form$"))
-        app.add_handler(CommandHandler("add_admin", cmd_add_admin))
-        app.add_handler(CommandHandler("remove_admin", cmd_remove_admin))
-        
-        # ========== إدارة المنتجات ==========
-        app.add_handler(CallbackQueryHandler(admin_products_menu, pattern="^admin_products$"))
-        app.add_handler(CallbackQueryHandler(admin_products_list, pattern="^admin_products_list$"))
-        app.add_handler(CallbackQueryHandler(admin_products_add, pattern="^admin_products_add$"))
-        app.add_handler(CallbackQueryHandler(admin_products_categories, pattern="^admin_products_categories$"))
-        app.add_handler(CallbackQueryHandler(add_product_category, pattern="^add_cat_"))
-        app.add_handler(CallbackQueryHandler(add_product_description, pattern="^add_desc_skip$"))
-        app.add_handler(CallbackQueryHandler(add_product_price_type, pattern="^price_"))
-        app.add_handler(CallbackQueryHandler(cmd_toggle_product, pattern="^toggle_"))
-        app.add_handler(CallbackQueryHandler(cmd_delete_product, pattern="^delete_"))
-        app.add_handler(CommandHandler("edit_product", cmd_edit_product))
-        
-        # ========== الرسائل النصية العامة ==========
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_smart_chat))
+        # أزرار التطبيقات
+        app.add_handler(CallbackQueryHandler(lambda q,c: q.answer(), pattern="^whatsapp$"))
+        app.add_handler(CallbackQueryHandler(lambda q,c: q.answer(), pattern="^telegram$"))
         
         print("✅ تم إضافة جميع المعالجات!")
-        print("🔄 تشغيل المؤقت للتذكيرات...")
+        print("🚀 البوت يعمل...")
         
-        async def start_scheduler_task():
-            await start_scheduler(app.bot)
-        
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        loop.create_task(start_scheduler_task())
-        
-        print("🚀 البوت يعمل بسرعة فائقة!")
+        # تشغيل البوت
         app.run_polling()
         
     except Exception as e:
         print(f"❌ خطأ: {e}")
+        import traceback
         traceback.print_exc()
 
 if __name__ == "__main__":
